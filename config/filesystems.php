@@ -38,6 +38,14 @@ return [
             'report' => false,
         ],
 
+        'private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private'),
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
@@ -45,6 +53,14 @@ return [
             'visibility' => 'public',
             'throw' => false,
             'report' => false,
+        ],
+
+        'cv_storage' => [
+            'driver'     => 'local',
+            'root'       => storage_path('app/private/cv'),
+            'visibility' => 'private',
+            'serve'      => false,
+            'throw'      => true,
         ],
 
         's3' => [
