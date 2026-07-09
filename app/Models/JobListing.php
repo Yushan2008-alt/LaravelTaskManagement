@@ -18,7 +18,7 @@ class JobListing extends Model
 {
     use HasFactory, SoftDeletes, LogsActivity;
 
-    protected $fillable = [
+protected $fillable = [
         'company_id',
         'category_id',
         'user_id',
@@ -47,6 +47,7 @@ class JobListing extends Model
         'is_urgent',
         'tags',
         'published_at',
+        'rejection_reason',
     ];
 
     protected function casts(): array

@@ -34,7 +34,7 @@ class FileUploadTest extends TestCase
         $job     = JobListing::factory()->published()->create(['company_id' => $company->id]);
         $resume  = $this->fakePdf();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
         $response = $this->postJson("/api/v1/jobs/{$job->id}/apply", [
             'resume' => $resume,
         ]);
@@ -55,7 +55,7 @@ class FileUploadTest extends TestCase
         $job     = JobListing::factory()->published()->create(['company_id' => $company->id]);
         $exe     = UploadedFile::fake()->create('malicious.exe', 1024, 'application/x-msdownload');
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
         $response = $this->postJson("/api/v1/jobs/{$job->id}/apply", [
             'resume' => $exe,
         ]);

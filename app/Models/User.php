@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Enums\UserRole;
+use Illuminate\Auth\Passwords\CanResetPassword;
 use Illuminate\Contracts\Auth\MustVerifyEmail as MustVerifyEmailContract;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -15,18 +17,20 @@ use Spatie\Activitylog\Models\Concerns\LogsActivity;
 
 class User extends Authenticatable implements MustVerifyEmailContract
 {
-    use HasApiTokens, HasFactory, Notifiable, LogsActivity;
+    use HasApiTokens, HasFactory, Notifiable, LogsActivity, CanResetPassword, SoftDeletes;
+
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new \App\Notifications\Auth\ResetPassword($token, $this->email));
+    }
 
     protected $fillable = [
         'name',
         'email',
         'password',
-        'role',
         'phone',
         'avatar',
-        'is_active',
         'last_login_at',
-        'status',
     ];
 
     protected $hidden = [
@@ -42,6 +46,7 @@ class User extends Authenticatable implements MustVerifyEmailContract
             'password'          => 'hashed',
             'is_active'         => 'boolean',
             'role'              => UserRole::class,
+            'phone'             => 'encrypted',
         ];
     }
 

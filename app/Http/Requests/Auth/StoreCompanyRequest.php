@@ -28,6 +28,7 @@ class StoreCompanyRequest extends FormRequest
             ],
             'phone'          => ['nullable', 'string', 'max:20'],
             'company_name'   => ['required', 'string', 'max:255'],
+            'website'        => ['nullable', 'url', 'max:255'],
         ];
     }
 

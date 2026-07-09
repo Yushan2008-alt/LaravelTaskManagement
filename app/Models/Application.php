@@ -20,6 +20,7 @@ class Application extends Model
         'status',
         'cv_file_id',
         'cover_letter',
+        'cover_letter_path',
         'expected_salary',
         'availability',
         'notes',

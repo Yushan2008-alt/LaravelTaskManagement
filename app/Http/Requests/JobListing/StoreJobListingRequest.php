@@ -14,8 +14,10 @@ class StoreJobListingRequest extends FormRequest
         return $this->user()->isCompany() && ! $this->user()->isSuspended();
     }
 
-    public function rules(): array
+public function rules(): array
     {
+        $isAdmin = $this->user()->isAdmin();
+
         return [
             'title'              => ['required', 'string', 'max:255'],
             'description'        => ['required', 'string', 'min:50'],
@@ -35,8 +37,8 @@ class StoreJobListingRequest extends FormRequest
             'salary_period'      => ['nullable', 'string', 'in:hourly,daily,weekly,monthly,yearly'],
             'is_salary_visible'  => ['boolean'],
             'deadline_at'        => ['nullable', 'date', 'after:today'],
-            'is_featured'        => ['boolean'],
-            'is_urgent'          => ['boolean'],
+            'is_featured'        => $isAdmin ? ['boolean'] : ['prohibited'],
+            'is_urgent'          => $isAdmin ? ['boolean'] : ['prohibited'],
             'tags'               => ['nullable', 'array'],
             'tags.*'             => ['string', 'max:50'],
         ];

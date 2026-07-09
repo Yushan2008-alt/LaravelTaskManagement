@@ -35,8 +35,8 @@ class UpdateJobListingRequest extends FormRequest
             'salary_period'      => ['nullable', 'string', 'in:hourly,daily,weekly,monthly,yearly'],
             'is_salary_visible'  => ['boolean'],
             'deadline_at'        => ['nullable', 'date', 'after:today'],
-            'is_featured'        => ['boolean'],
-            'is_urgent'          => ['boolean'],
+            'is_featured'        => $this->user()?->isAdmin() ? ['boolean'] : ['prohibited'],
+            'is_urgent'          => $this->user()?->isAdmin() ? ['boolean'] : ['prohibited'],
             'tags'               => ['nullable', 'array'],
             'tags.*'             => ['string', 'max:50'],
         ];

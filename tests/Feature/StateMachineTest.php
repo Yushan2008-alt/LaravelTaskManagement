@@ -79,7 +79,7 @@ class StateMachineTest extends TestCase
             'status' => ApplicationStatus::Pending->value,
         ]);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
         $response = $this->patchJson("/api/v1/applications/{$application->id}/status", [
             'status' => ApplicationStatus::Reviewing->value,
         ]);

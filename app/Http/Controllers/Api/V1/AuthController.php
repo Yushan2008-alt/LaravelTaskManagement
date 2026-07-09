@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Enums\UserRole;
 use App\Http\Requests\Auth\LoginRequest;
-use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Requests\Auth\StoreCompanyRequest;
 use App\Http\Requests\Auth\StoreJobSeekerRequest;
 use App\Http\Resources\UserResource;
@@ -15,7 +14,10 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
+use Illuminate\Validation\Rules\Password as PasswordRule;
 use Illuminate\Validation\ValidationException;
+
 
 class AuthController extends Controller
 {
@@ -33,15 +35,11 @@ class AuthController extends Controller
             'phone'    => $request->phone,
         ]);
 
-        $token = $user->createToken('auth_token', ['role:job_seeker'])->plainTextToken;
+        $user->sendEmailVerificationNotification();
 
         AuditLog::log('register', 'Job seeker registered', $user);
 
-        return response()->json([
-            'message' => 'Job seeker registration successful.',
-            'data'    => new UserResource($user),
-            'token'   => $token,
-        ], 201);
+        return $this->success(new UserResource($user), 'Job seeker registration successful. Please verify your email before logging in.', code: 201);
     }
 
     /**
@@ -63,41 +61,14 @@ class AuthController extends Controller
         Company::create([
             'user_id' => $user->id,
             'name'    => $request->company_name,
+            'website' => $request->website,
         ]);
 
-        $token = $user->createToken('auth_token', ['role:company'])->plainTextToken;
+        $user->sendEmailVerificationNotification();
 
         AuditLog::log('register', 'Employer registered with company', $user);
 
-        return response()->json([
-            'message' => 'Employer registration successful.',
-            'data'    => new UserResource($user->load('company')),
-            'token'   => $token,
-        ], 201);
-    }
-
-    /**
-     * Legacy single register (admin only — does not set role from input).
-     */
-    public function register(RegisterRequest $request): JsonResponse
-    {
-        $user = User::create([
-            'name'     => $request->name,
-            'email'    => $request->email,
-            'password' => Hash::make($request->password),
-            'role'     => UserRole::JobSeeker, // safe default
-            'phone'    => $request->phone,
-        ]);
-
-        $token = $user->createToken('auth_token', ['role:job_seeker'])->plainTextToken;
-
-        AuditLog::log('register', 'User registered (legacy)', $user);
-
-        return response()->json([
-            'message' => 'Registration successful.',
-            'data'    => new UserResource($user),
-            'token'   => $token,
-        ], 201);
+        return $this->success(new UserResource($user->load('company')), 'Employer registration successful. Please verify your email before logging in.', code: 201);
     }
 
     /**
@@ -107,19 +78,23 @@ class AuthController extends Controller
     {
         $user = User::findOrFail($id);
 
-        if (! hash_equals(sha1($user->getEmailForVerification()), $hash)) {
-            return response()->json(['message' => 'Invalid verification link.'], 403);
+        if (! $request->hasValidSignature()) {
+            return $this->error('Invalid or expired verification link.', code: 403);
+        }
+
+        if (! hash_equals(hash('sha256', $user->getEmailForVerification()), $hash)) {
+            return $this->error('Invalid verification link.', code: 403);
         }
 
         if ($user->hasVerifiedEmail()) {
-            return response()->json(['message' => 'Email already verified.']);
+            return $this->success(message: 'Email already verified.');
         }
 
         $user->markEmailAsVerified();
 
         AuditLog::log('email_verified', 'Email verified', $user);
 
-        return response()->json(['message' => 'Email verified successfully.']);
+        return $this->success(message: 'Email verified successfully.');
     }
 
     /**
@@ -130,16 +105,16 @@ class AuthController extends Controller
         $user = $request->user();
 
         if (! $user) {
-            return response()->json(['message' => 'Unauthenticated.'], 401);
+            return $this->error('Unauthenticated.', code: 401);
         }
 
         if ($user->hasVerifiedEmail()) {
-            return response()->json(['message' => 'Email already verified.']);
+            return $this->success(message: 'Email already verified.');
         }
 
         $user->sendEmailVerificationNotification();
 
-        return response()->json(['message' => 'Verification email resent.']);
+        return $this->success(message: 'Verification email resent.');
     }
 
     /**
@@ -157,38 +132,69 @@ class AuthController extends Controller
         }
 
         if (! $user->is_active) {
-            return response()->json(['message' => 'Your account has been suspended.'], 403);
+            return $this->error('Your account has been suspended.', code: 403);
         }
 
         // Must verify email before login
         if (! $user->hasVerifiedEmail()) {
-            return response()->json([
-                'message' => 'Please verify your email address before logging in.',
-            ], 403);
+            return $this->error('Please verify your email address before logging in.', code: 403);
         }
 
         $user->update(['last_login_at' => now()]);
 
-        // Revoke old tokens (single session)
-        $user->tokens()->delete();
+        // Revoke old tokens (single session) — disabled for multi-device support
+        // $user->tokens()->delete();
 
-        // Assign abilities based on role
+        // ponytail: granular abilities per PRD-02 §6, not role:xxx format
         $abilities = match ($user->role->value) {
-            'admin'      => ['role:admin'],
-            'company'   => ['role:company'],
-            'job_seeker' => ['role:job_seeker'],
-            default      => ['role:job_seeker'],
+            'admin'      => ['*'],
+            'company'   => ['jobs:manage-own', 'applications:review-own'],
+            'job_seeker' => ['jobs:read', 'applications:own'],
+            default      => ['jobs:read', 'applications:own'],
         };
 
         $token = $user->createToken('auth_token', $abilities)->plainTextToken;
 
         AuditLog::log('login', 'User logged in', $user);
 
-        return response()->json([
-            'message' => 'Login successful.',
-            'data'    => new UserResource($user),
-            'token'   => $token,
+        return $this->success([
+            'user'  => new UserResource($user),
+            'token' => $token,
+        ], 'Login successful.');
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $request->validate(['email' => 'required|email']);
+
+        $status = Password::sendResetLink($request->only('email'));
+
+        return $status === Password::RESET_LINK_SENT
+            ? $this->success(message: 'Password reset link sent to your email.')
+            : $this->error('Unable to send reset link.');
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $request->validate([
+            'token'    => 'required',
+            'email'    => 'required|email',
+            'password' => ['required', 'confirmed', PasswordRule::min(10)->mixedCase()->numbers()->symbols()],
         ]);
+
+        $status = Password::reset(
+            $request->only('email', 'password', 'password_confirmation', 'token'),
+            function ($user, $password) {
+                $user->password = Hash::make($password);
+                $user->save();
+                // Revoke all existing tokens on password reset
+                $user->tokens()->delete();
+            }
+        );
+
+        return $status === Password::PASSWORD_RESET
+            ? $this->success(message: 'Password reset successfully.')
+            : $this->error('Invalid or expired reset token.', code: 400);
     }
 
     public function logout(Request $request): JsonResponse
@@ -197,13 +203,29 @@ class AuthController extends Controller
 
         $request->user()->currentAccessToken()->delete();
 
-        return response()->json(['message' => 'Logged out successfully.']);
+        return $this->success(message: 'Logged out successfully.');
+    }
+
+    public function logoutAll(Request $request): JsonResponse
+    {
+        $request->user()->tokens()->delete();
+
+        AuditLog::log('logout_all', 'All sessions logged out', $request->user());
+
+        return $this->success(message: 'All sessions logged out successfully.');
+    }
+
+    public function tokens(Request $request): JsonResponse
+    {
+        $tokens = $request->user()->tokens()
+            ->orderBy('last_used_at', 'desc')
+            ->get(['id', 'name', 'last_used_at', 'created_at']);
+
+        return $this->success($tokens);
     }
 
     public function me(Request $request): JsonResponse
     {
-        return response()->json([
-            'data' => new UserResource($request->user()->load('company')),
-        ]);
+        return $this->success(new UserResource($request->user()->load('company')));
     }
 }

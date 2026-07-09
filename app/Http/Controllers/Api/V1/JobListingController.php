@@ -27,28 +27,40 @@ class JobListingController extends Controller
             ->when($request->filled('category_id'), fn($q) => $q->where('category_id', $request->category_id))
             ->when($request->filled('job_type'), fn($q) => $q->where('job_type', $request->job_type))
             ->when($request->filled('experience_level'), fn($q) => $q->where('experience_level', $request->experience_level))
-            ->when($request->filled('is_remote'), fn($q) => $q->where('is_remote', (bool) $request->is_remote))
-            ->when($request->filled('search'), function ($q) use ($request) {
+            ->when($request->filled('is_remote'), fn($q) => $q->where('is_remote', filter_var($request->is_remote, FILTER_VALIDATE_BOOLEAN)))
+            ->when($request->filled('salary_min'), fn($q) => $q->where('salary_max', '>=', $request->salary_min))
+            ->when($request->filled('q'), function ($q) use ($request) {
                 $q->where(function ($sq) use ($request) {
-                    $search = $this->escapeLike($request->search);
+                    $search = $this->escapeLike($request->q);
                     $sq->where('title', 'like', '%' . $search . '%')
                         ->orWhere('description', 'like', '%' . $search . '%');
                 });
             })
             ->when($request->filled('location'), fn($q) => $q->where('location', 'like', '%' . $this->escapeLike($request->location) . '%'))
+            ->when($request->filled('sort'), function ($q) use ($request) {
+                $sort = $request->sort;
+                if ($sort === 'salary_high') {
+                    $q->orderByDesc('salary_max');
+                } elseif ($sort === 'salary_low') {
+                    $q->orderBy('salary_min');
+                } else {
+                    $q->latest('published_at');
+                }
+            }, function ($q) {
+                $q->latest('published_at');
+            })
             ->with(['company', 'category'])
-            ->latest('published_at')
             ->paginate(15);
 
-        return response()->json([
-            'data' => JobListingResource::collection($jobs),
-            'meta' => [
-                'current_page' => $jobs->currentPage(),
-                'last_page'    => $jobs->lastPage(),
-                'per_page'     => $jobs->perPage(),
-                'total'        => $jobs->total(),
-            ],
-        ]);
+        return $this->success(
+            JobListingResource::collection($jobs),
+            meta: [
+                'page'       => $jobs->currentPage(),
+                'last_page'  => $jobs->lastPage(),
+                'per_page'   => $jobs->perPage(),
+                'total'      => $jobs->total(),
+            ]
+        );
     }
 
     public function store(StoreJobListingRequest $request): JsonResponse
@@ -57,57 +69,83 @@ class JobListingController extends Controller
 
         $company = $request->user()->company;
         if (! $company || ! $company->is_verified) {
-            return response()->json(['message' => 'Your company must be verified before posting jobs.'], 403);
+            return $this->error('Your company must be verified before posting jobs.', code: 403);
         }
 
         $data = $request->validated();
         $data['company_id'] = $company->id;
+        $data['user_id'] = $request->user()->id;
         $data['status'] = JobStatus::Draft;
 
         $job = JobListing::create($data);
 
         AuditLog::log('job_created', 'Job listing created: ' . $job->title, $request->user(), modelType: JobListing::class, modelId: $job->id);
 
-        return response()->json([
-            'message' => 'Job listing created successfully.',
-            'data'    => new JobListingResource($job->load(['company', 'category'])),
-        ], 201);
+        return $this->success(new JobListingResource($job->load(['company', 'category'])), 'Job listing created successfully.', code: 201);
+    }
+
+    public function myJobs(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $company = $user->company;
+
+        if (! $company) {
+            return $this->error('Company not found.', code: 404);
+        }
+
+        $jobs = JobListing::where('company_id', $company->id)
+            ->with(['company', 'category'])
+            ->latest()
+            ->paginate(15);
+
+        return $this->success(
+            JobListingResource::collection($jobs),
+            meta: [
+                'current_page' => $jobs->currentPage(),
+                'last_page'    => $jobs->lastPage(),
+                'per_page'     => $jobs->perPage(),
+                'total'        => $jobs->total(),
+            ]
+        );
     }
 
     public function show(JobListing $jobListing): JsonResponse
     {
         $this->authorize('view', $jobListing);
 
-        $jobListing->increment('views_count');
+        if ($jobListing->isPublished()) {
+            $jobListing->increment('views_count');
+        }
 
-        return response()->json([
-            'data' => new JobListingResource($jobListing->load(['company', 'category'])),
-        ]);
+        return $this->success(new JobListingResource($jobListing->load(['company', 'category'])));
     }
 
     public function update(UpdateJobListingRequest $request, JobListing $jobListing): JsonResponse
     {
         $this->authorize('update', $jobListing);
 
-        $jobListing->update($request->validated());
+        $data = $request->validated();
+        unset($data['status']); // ponytail: status only changed via state machine (publish/close)
+        $jobListing->update($data);
 
         AuditLog::log('job_updated', 'Job listing updated: ' . $jobListing->title, $request->user(), modelType: JobListing::class, modelId: $jobListing->id);
 
-        return response()->json([
-            'message' => 'Job listing updated successfully.',
-            'data'    => new JobListingResource($jobListing->fresh()->load(['company', 'category'])),
-        ]);
+        return $this->success(new JobListingResource($jobListing->fresh()->load(['company', 'category'])), 'Job listing updated successfully.');
     }
 
     public function destroy(Request $request, JobListing $jobListing): JsonResponse
     {
         $this->authorize('delete', $jobListing);
 
+        if ($jobListing->applications()->exists()) {
+            return $this->error('Cannot delete a job with existing applications. Close it instead.', code: 409);
+        }
+
         AuditLog::log('job_deleted', 'Job listing deleted: ' . $jobListing->title, $request->user(), modelType: JobListing::class, modelId: $jobListing->id);
 
         $jobListing->delete();
 
-        return response()->json(['message' => 'Job listing deleted successfully.']);
+        return $this->success(message: 'Job listing deleted successfully.');
     }
 
     public function publish(Request $request, JobListing $jobListing): JsonResponse
@@ -119,12 +157,9 @@ class JobListingController extends Controller
 
             AuditLog::log('job_submitted', 'Job submitted for review: ' . $jobListing->title, $request->user(), modelType: JobListing::class, modelId: $jobListing->id);
 
-            return response()->json([
-                'message' => 'Job listing submitted for review.',
-                'data'    => new JobListingResource($jobListing->fresh()),
-            ]);
+            return $this->success(new JobListingResource($jobListing->fresh()), 'Job listing submitted for review.');
         } catch (\InvalidArgumentException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return $this->error($e->getMessage(), code: 422);
         }
     }
 
@@ -137,12 +172,9 @@ class JobListingController extends Controller
 
             AuditLog::log('job_closed', 'Job listing closed: ' . $jobListing->title, $request->user(), modelType: JobListing::class, modelId: $jobListing->id);
 
-            return response()->json([
-                'message' => 'Job listing closed successfully.',
-                'data'    => new JobListingResource($jobListing->fresh()),
-            ]);
+            return $this->success(new JobListingResource($jobListing->fresh()), 'Job listing closed successfully.');
         } catch (\InvalidArgumentException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return $this->error($e->getMessage(), code: 422);
         }
     }
 }

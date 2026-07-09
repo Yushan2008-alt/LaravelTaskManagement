@@ -14,7 +14,7 @@ class ApplicationResource extends JsonResource
             'job_listing_id'     => $this->job_listing_id,
             'user_id'            => $this->user_id,
             'status'             => $this->status instanceof \BackedEnum ? $this->status->value : $this->status,
-            'cover_letter_text'  => $this->cover_letter_text,
+            'cover_letter'       => $this->cover_letter,
             'expected_salary'    => $this->expected_salary,
             'availability'       => $this->availability,
             'notes'              => $this->when($request->user()?->isAdmin() || $request->user()?->isCompany(), $this->notes),
@@ -24,7 +24,7 @@ class ApplicationResource extends JsonResource
                 $this->rejection_reason
             ),
             'resume_url'         => $this->cvFile ? url("/api/v1/applications/{$this->id}/resume") : null,
-            'cover_letter_url'   => $this->cover_letter_path ? url("/api/v1/applications/{$this->id}/resume") : null,
+            'cover_letter_url'   => null, // ponytail: no cover letter download endpoint yet
             'reviewed_at'        => $this->reviewed_at?->toISOString(),
             'shortlisted_at'     => $this->shortlisted_at?->toISOString(),
             'rejected_at'        => $this->rejected_at?->toISOString(),

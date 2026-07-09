@@ -8,7 +8,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CheckRole
 {
-    public function handle(Request $request, Closure $next, string ...$roles): Response
+    public function handle(Request $request, Closure $next, ...$roles): Response
     {
         if (! $request->user()) {
             return response()->json([
@@ -21,17 +21,10 @@ class CheckRole
             ? $request->user()->role->value
             : $request->user()->role;
 
-        if (! in_array($userRole, $roles)) {
+        if (! in_array($userRole, $roles, true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Forbidden. You do not have permission to access this resource.',
-            ], 403);
-        }
-
-        if ($request->user()->isSuspended()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Your account has been suspended. Please contact support.',
+                'message' => 'Forbidden.',
             ], 403);
         }
 

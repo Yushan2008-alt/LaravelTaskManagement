@@ -14,7 +14,10 @@ class UserResource extends JsonResource
             'name'       => $this->name,
             'email'      => $this->email,
             'role'       => $this->role instanceof \BackedEnum ? $this->role->value : $this->role,
-            'phone'      => $this->phone,
+            'phone'      => $this->when(
+                $request->user()?->id === $this->id || $request->user()?->isAdmin(),
+                fn() => $this->phone
+            ),
             'avatar'     => $this->avatar ? asset('storage/' . $this->avatar) : null,
             'is_active'  => $this->is_active,
             'status'     => $this->status,

@@ -23,28 +23,28 @@ class CompanyController extends Controller
             ->latest()
             ->paginate(15);
 
-        return response()->json([
-            'data' => CompanyResource::collection($companies),
-            'meta' => [
-                'current_page' => $companies->currentPage(),
-                'last_page'    => $companies->lastPage(),
-                'per_page'     => $companies->perPage(),
-                'total'        => $companies->total(),
-            ],
-        ]);
+        return $this->success(
+            CompanyResource::collection($companies),
+            meta: [
+                'page'       => $companies->currentPage(),
+                'last_page'  => $companies->lastPage(),
+                'per_page'   => $companies->perPage(),
+                'total'      => $companies->total(),
+            ]
+        );
     }
 
     public function store(StoreCompanyRequest $request): JsonResponse
     {
         // Each employer can only have one company
         if ($request->user()->company()->exists()) {
-            return response()->json(['message' => 'You already have a registered company.'], 422);
+            return $this->error('You already have a registered company.', code: 422);
         }
 
         $data = $request->validated();
 
         if ($request->hasFile('logo')) {
-            $data['logo'] = $request->file('logo')->store('logos', 'public');
+            $data['logo'] = $request->file('logo')->store('logos', 'private');
         }
 
         $data['user_id'] = $request->user()->id;
@@ -52,19 +52,14 @@ class CompanyController extends Controller
 
         AuditLog::log('company_created', 'Company created: ' . $company->name, $request->user(), modelType: Company::class, modelId: $company->id);
 
-        return response()->json([
-            'message' => 'Company registered successfully. Awaiting admin approval.',
-            'data'    => new CompanyResource($company),
-        ], 201);
+        return $this->success(new CompanyResource($company), 'Company registered successfully. Awaiting admin approval.', code: 201);
     }
 
     public function show(Company $company): JsonResponse
     {
         $this->authorize('view', $company);
 
-        return response()->json([
-            'data' => new CompanyResource($company->load('user')->loadCount('jobListings')),
-        ]);
+        return $this->success(new CompanyResource($company->load('user')->loadCount('jobListings')));
     }
 
     public function update(UpdateCompanyRequest $request, Company $company): JsonResponse
@@ -75,19 +70,16 @@ class CompanyController extends Controller
 
         if ($request->hasFile('logo')) {
             if ($company->logo) {
-                Storage::disk('public')->delete($company->logo);
+                Storage::disk('private')->delete($company->logo);
             }
-            $data['logo'] = $request->file('logo')->store('logos', 'public');
+            $data['logo'] = $request->file('logo')->store('logos', 'private');
         }
 
         $company->update($data);
 
         AuditLog::log('company_updated', 'Company updated: ' . $company->name, $request->user(), modelType: Company::class, modelId: $company->id);
 
-        return response()->json([
-            'message' => 'Company updated successfully.',
-            'data'    => new CompanyResource($company->fresh()),
-        ]);
+        return $this->success(new CompanyResource($company->fresh()), 'Company updated successfully.');
     }
 
     public function destroy(Request $request, Company $company): JsonResponse
@@ -95,13 +87,22 @@ class CompanyController extends Controller
         $this->authorize('delete', $company);
 
         if ($company->logo) {
-            Storage::disk('public')->delete($company->logo);
+            Storage::disk('private')->delete($company->logo);
         }
 
         AuditLog::log('company_deleted', 'Company deleted: ' . $company->name, $request->user(), modelType: Company::class, modelId: $company->id);
 
         $company->delete();
 
-        return response()->json(['message' => 'Company deleted successfully.']);
+        return $this->success(message: 'Company deleted successfully.');
+    }
+
+    public function logo(Company $company)
+    {
+        if (! $company->logo || ! Storage::disk('private')->exists($company->logo)) {
+            return $this->error('Logo not found.', code: 404);
+        }
+
+        return Storage::disk('private')->response($company->logo);
     }
 }

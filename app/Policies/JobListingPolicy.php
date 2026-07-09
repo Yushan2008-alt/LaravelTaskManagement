@@ -12,9 +12,9 @@ class JobListingPolicy
         return true; // public listing
     }
 
-    public function view(?User $user, JobListing $jobListing): bool
+public function view(?User $user, JobListing $jobListing): bool
     {
-        return true; // public detail
+        return $jobListing->isPublished() || $user?->isAdmin() || $jobListing->user_id === $user?->id;
     }
 
     public function create(User $user): bool

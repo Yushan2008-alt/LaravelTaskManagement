@@ -19,7 +19,7 @@ class UpdateProfileRequest extends FormRequest
             'phone'        => ['nullable', 'string', 'max:20'],
             'avatar'       => ['nullable', 'image', 'mimes:jpeg,png,jpg,webp', 'max:2048'],
             'current_password' => ['required_with:password', 'string'],
-            'password'     => ['nullable', 'confirmed', Password::min(8)->mixedCase()->numbers()],
+            'password'     => ['nullable', 'confirmed', Password::min(10)->mixedCase()->numbers()->symbols()->uncompromised()],
         ];
     }
 }

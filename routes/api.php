@@ -18,13 +18,15 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->group(function () {
     // ─── Public routes (no auth required) ────────────────────────────────────────
 
-    Route::prefix('auth')->group(function () {
+Route::prefix('auth')->group(function () {
         // Separate registration endpoints — role set server-side
-        Route::post('register',              [AuthController::class, 'register']);
-        Route::post('register/job-seeker',   [AuthController::class, 'registerJobSeeker']);
-        Route::post('register/employer',     [AuthController::class, 'registerCompany']);
+        Route::post('register/job-seeker',   [AuthController::class, 'registerJobSeeker'])->middleware('throttle:register');
+        Route::post('register/company',      [AuthController::class, 'registerCompany'])->middleware('throttle:register');
         // Login with rate limiting: 5 attempts/min per email+IP
         Route::post('login',                 [AuthController::class, 'login'])->middleware('throttle:login');
+        // Password reset
+        Route::post('forgot-password',       [AuthController::class, 'forgotPassword'])->middleware('throttle:forgot-password');
+        Route::post('reset-password',        [AuthController::class, 'resetPassword']);
     });
 
     // Public read-only access
@@ -34,6 +36,10 @@ Route::prefix('v1')->group(function () {
     Route::get('jobs/{jobListing}',       [JobListingController::class, 'show']);
     Route::get('companies',               [CompanyController::class, 'index']);
     Route::get('companies/{company}',     [CompanyController::class, 'show']);
+    Route::get('companies/{company}/logo', [CompanyController::class, 'logo']);
+
+    // Email verification — public (link dari email, tidak punya Bearer token)
+    Route::get('auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->name('verification.verify');
 
     // ─── Authenticated routes ─────────────────────────────────────────────────────
 
@@ -41,10 +47,11 @@ Route::prefix('v1')->group(function () {
 
         // Auth
         Route::post('auth/logout',       [AuthController::class, 'logout']);
+        Route::post('auth/logout-all',   [AuthController::class, 'logoutAll']);
+        Route::get('auth/tokens',        [AuthController::class, 'tokens']);
         Route::get('auth/me',            [AuthController::class, 'me']);
         // Email verification
-        Route::post('auth/email/resend', [AuthController::class, 'resendVerificationEmail']);
-        Route::get('auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->name('verification.verify');
+        Route::post('auth/email/resend', [AuthController::class, 'resendVerificationEmail'])->middleware('throttle:verify-email');
 
         // Profile
         Route::get('profile',            [ProfileController::class, 'show']);
@@ -53,7 +60,7 @@ Route::prefix('v1')->group(function () {
 
         // ─── Employer routes ──────────────────────────────────────────────────────
 
-        Route::middleware('role:company,admin')->group(function () {
+        Route::middleware(['role:company,admin', 'ability:jobs:manage-own,applications:review-own'])->group(function () {
             // Company management
             Route::post('companies',              [CompanyController::class, 'store']);
             Route::put('companies/{company}',     [CompanyController::class, 'update']);
@@ -61,6 +68,7 @@ Route::prefix('v1')->group(function () {
 
             // Job listing management
             Route::post('jobs',                            [JobListingController::class, 'store']);
+            Route::get('my-jobs',                          [JobListingController::class, 'myJobs']);
             Route::put('jobs/{jobListing}',                [JobListingController::class, 'update']);
             Route::delete('jobs/{jobListing}',             [JobListingController::class, 'destroy']);
             Route::post('jobs/{jobListing}/publish',       [JobListingController::class, 'publish']);
@@ -72,7 +80,7 @@ Route::prefix('v1')->group(function () {
 
         // ─── Job seeker routes ────────────────────────────────────────────────────
 
-        Route::middleware('role:job_seeker,admin')->group(function () {
+        Route::middleware(['role:job_seeker,admin', 'ability:applications:own'])->group(function () {
             Route::middleware('throttle:apply')->post('jobs/{jobListing}/apply', [ApplicationController::class, 'store']);
             Route::post('applications/{application}/withdraw', [ApplicationController::class, 'withdraw']);
         });
@@ -82,15 +90,17 @@ Route::prefix('v1')->group(function () {
         Route::get('applications',                               [ApplicationController::class, 'index']);
         Route::get('applications/{application}',                 [ApplicationController::class, 'show']);
         Route::get('applications/{application}/resume',          [ApplicationController::class, 'downloadResume']);
+        Route::get('applications/{application}/cover-letter',    [ApplicationController::class, 'downloadCoverLetter']);
 
         // ─── Admin-only routes ────────────────────────────────────────────────────
 
-        Route::middleware('role:admin')->prefix('admin')->group(function () {
+        Route::middleware(['role:admin', 'ability:*'])->prefix('admin')->group(function () {
 
             Route::get('stats', [AdminController::class, 'stats']);
 
             // User management
             Route::get('users',                     [AdminController::class, 'listUsers']);
+            Route::post('users',                    [AdminController::class, 'createAdmin']);
             Route::get('users/{user}',              [AdminController::class, 'showUser']);
             Route::put('users/{user}',              [AdminController::class, 'updateUser']);
             Route::patch('users/{user}/toggle',     [AdminController::class, 'toggleUserStatus']);

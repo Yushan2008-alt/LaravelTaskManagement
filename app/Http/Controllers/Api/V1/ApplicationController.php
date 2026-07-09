@@ -9,14 +9,16 @@ use App\Http\Requests\Application\UpdateApplicationStatusRequest;
 use App\Http\Resources\ApplicationResource;
 use App\Models\AuditLog;
 use App\Models\Application;
+use App\Models\FileUpload;
 use App\Models\JobListing;
 use App\Notifications\ApplicationStatusChanged;
 use App\Notifications\NewApplicationReceived;
 use App\Services\ApplicationStateService;
-use App\Services\CvUploadService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
 
 class ApplicationController extends Controller
 {
@@ -37,15 +39,15 @@ class ApplicationController extends Controller
             ->latest()
             ->paginate(15);
 
-        return response()->json([
-            'data' => ApplicationResource::collection($applications),
-            'meta' => [
-                'current_page' => $applications->currentPage(),
-                'last_page'    => $applications->lastPage(),
-                'per_page'     => $applications->perPage(),
-                'total'        => $applications->total(),
-            ],
-        ]);
+        return $this->success(
+            ApplicationResource::collection($applications),
+            meta: [
+                'page'       => $applications->currentPage(),
+                'last_page'  => $applications->lastPage(),
+                'per_page'   => $applications->perPage(),
+                'total'      => $applications->total(),
+            ]
+        );
     }
 
     /**
@@ -55,33 +57,67 @@ class ApplicationController extends Controller
     {
         $this->authorize('apply', $jobListing);
 
-        // Prevent duplicate applications
-        $exists = Application::where('user_id', $request->user()->id)
-            ->where('job_listing_id', $jobListing->id)
-            ->exists();
+        // Prevent duplicate applications (with transaction to avoid race condition)
+        $application = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $jobListing) {
+            $exists = Application::where('user_id', $request->user()->id)
+                ->where('job_listing_id', $jobListing->id)
+                ->lockForUpdate()
+                ->exists();
 
-        if ($exists) {
-            return response()->json(['message' => 'You have already applied to this job.'], 422);
-        }
+            if ($exists) {
+                throw new \Illuminate\Http\Exceptions\HttpResponseException(
+                    response()->json(['success' => false, 'message' => 'You have already applied to this job.'], 422)
+                );
+            }
 
-        $data = $request->validated();
-        $data['user_id'] = $request->user()->id;
-        $data['job_listing_id'] = $jobListing->id;
-        $data['status'] = ApplicationStatus::Pending;
+            $data = $request->validated();
+            $data['user_id'] = $request->user()->id;
+            $data['job_listing_id'] = $jobListing->id;
+            $data['status'] = ApplicationStatus::Pending;
 
-        if ($request->hasFile('resume')) {
-            $cvUpload = app(CvUploadService::class)->store(
-                $request->file('resume'),
-                $request->user()->id
-            );
-            $data['cv_file_id'] = $cvUpload->id;
-        }
+            if ($request->hasFile('resume')) {
+                $file = $request->file('resume');
 
-        if ($request->hasFile('cover_letter_file')) {
-            $data['cover_letter_path'] = $request->file('cover_letter_file')->store('cover_letters', 'private');
-        }
+                // ponytail: inlined CvUploadService::store (one caller)
+                $allowedMimes = [
+                    'application/pdf',
+                    'application/msword',
+                    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+                ];
 
-        $application = Application::create($data);
+                $finfo = new \finfo(FILEINFO_MIME_TYPE);
+                $realMime = $finfo->file($file->getRealPath());
+
+                if (! in_array($realMime, $allowedMimes, true)) {
+                    throw new InvalidArgumentException("Invalid file type: {$realMime}");
+                }
+
+                $uuid     = Str::uuid()->toString();
+                $ext      = $file->extension();
+                $filename = "{$uuid}.{$ext}";
+                $path     = date('Y/m') . '/' . $filename;
+
+                Storage::disk('cv_storage')->putFileAs(dirname($path), $file, $filename);
+
+                $cvUpload = FileUpload::create([
+                    'user_id'           => $request->user()->id,
+                    'disk'              => 'cv_storage',
+                    'path'              => $path,
+                    'original_filename' => $file->getClientOriginalName(),
+                    'mime_type'         => $file->getMimeType(),
+                    'size'              => $file->getSize(),
+                    'checksum'          => hash_file('sha256', $file->getRealPath()),
+                ]);
+
+                $data['cv_file_id'] = $cvUpload->id;
+            }
+
+            if ($request->hasFile('cover_letter_file')) {
+                $data['cover_letter_path'] = $request->file('cover_letter_file')->store('cover_letters', 'private');
+            }
+
+            return Application::create($data);
+        });
 
         AuditLog::log('application_submitted', 'Applied to job: ' . $jobListing->title, $request->user(), modelType: Application::class, modelId: $application->id);
 
@@ -90,19 +126,14 @@ class ApplicationController extends Controller
             $jobListing->company->user->notify(new NewApplicationReceived($application));
         }
 
-        return response()->json([
-            'message' => 'Application submitted successfully.',
-            'data'    => new ApplicationResource($application->load(['jobListing.company', 'user'])),
-        ], 201);
+        return $this->success(new ApplicationResource($application->load(['jobListing.company', 'user'])), 'Application submitted successfully.', code: 201);
     }
 
     public function show(Application $application): JsonResponse
     {
         $this->authorize('view', $application);
 
-        return response()->json([
-            'data' => new ApplicationResource($application->load(['jobListing.company', 'user'])),
-        ]);
+        return $this->success(new ApplicationResource($application->load(['jobListing.company', 'user'])));
     }
 
     /**
@@ -133,12 +164,9 @@ class ApplicationController extends Controller
                 $application->user->notify(new ApplicationStatusChanged($application));
             }
 
-            return response()->json([
-                'message' => 'Application status updated.',
-                'data'    => new ApplicationResource($application->fresh()->load(['jobListing', 'user'])),
-            ]);
+            return $this->success(new ApplicationResource($application->fresh()->load(['jobListing', 'user'])), 'Application status updated.');
         } catch (\InvalidArgumentException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return $this->error($e->getMessage(), code: 422);
         }
     }
 
@@ -154,28 +182,26 @@ class ApplicationController extends Controller
 
             AuditLog::log('application_withdrawn', 'Application withdrawn', $request->user(), modelType: Application::class, modelId: $application->id);
 
-            return response()->json(['message' => 'Application withdrawn successfully.']);
+            return $this->success(message: 'Application withdrawn successfully.');
         } catch (\InvalidArgumentException $e) {
-            return response()->json(['message' => $e->getMessage()], 422);
+            return $this->error($e->getMessage(), code: 422);
         }
     }
 
     /**
-     * Download resume (private file).
+     * Download cover letter (private file).
      */
-    public function downloadResume(Request $request, Application $application)
+    public function downloadCoverLetter(Request $request, Application $application)
     {
         $this->authorize('view', $application);
 
-        $fileUpload = $application->cvFile;
-
-        if (! $fileUpload || ! Storage::disk($fileUpload->disk)->exists($fileUpload->path)) {
-            return response()->json(['message' => 'Resume not found.'], 404);
+        if (! $application->cover_letter_path || ! Storage::disk('private')->exists($application->cover_letter_path)) {
+            return $this->error('Cover letter not found.', code: 404);
         }
 
-        return Storage::disk($fileUpload->disk)->download(
-            $fileUpload->path,
-            $fileUpload->original_filename
+        return Storage::disk('private')->download(
+            $application->cover_letter_path,
+            'cover_letter_' . $application->id . '.pdf'
         );
     }
 }

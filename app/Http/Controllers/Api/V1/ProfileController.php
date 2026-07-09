@@ -16,9 +16,7 @@ class ProfileController extends Controller
 {
     public function show(Request $request): JsonResponse
     {
-        return response()->json([
-            'data' => new UserResource($request->user()->load('company')),
-        ]);
+        return $this->success(new UserResource($request->user()->load('company')));
     }
 
     public function update(UpdateProfileRequest $request): JsonResponse
@@ -52,10 +50,7 @@ class ProfileController extends Controller
 
         AuditLog::log('profile_updated', 'User updated their profile', $user);
 
-        return response()->json([
-            'message' => 'Profile updated successfully.',
-            'data'    => new UserResource($user->fresh()),
-        ]);
+        return $this->success(new UserResource($user->fresh()), 'Profile updated successfully.');
     }
 
     public function deleteAvatar(Request $request): JsonResponse
@@ -67,6 +62,8 @@ class ProfileController extends Controller
             $user->update(['avatar' => null]);
         }
 
-        return response()->json(['message' => 'Avatar removed successfully.']);
+        AuditLog::log('avatar_deleted', 'User deleted their avatar', $user);
+
+        return $this->success(message: 'Avatar removed successfully.');
     }
 }

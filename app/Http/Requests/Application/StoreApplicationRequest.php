@@ -14,11 +14,11 @@ class StoreApplicationRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'cover_letter_text' => ['nullable', 'string', 'max:5000'],
+            'cover_letter'      => ['nullable', 'string', 'max:5000'],
             'expected_salary'   => ['nullable', 'integer', 'min:0'],
             'availability'      => ['nullable', 'string', 'max:255'],
-            'resume'            => ['nullable', 'file', 'mimes:pdf,doc,docx', 'max:5120'],
-            'cover_letter_file' => ['nullable', 'file', 'mimes:pdf,doc,docx', 'max:5120'],
+            'resume'            => ['nullable', 'file', 'mimes:pdf,doc,docx', 'max:2048'],
+            'cover_letter_file' => ['nullable', 'file', 'mimetypes:application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'max:2048'],
         ];
     }
 }

@@ -39,6 +39,8 @@ class Company extends Model
         return [
             'is_verified' => 'boolean',
             'verified_at' => 'datetime',
+            'email'       => 'encrypted',
+            'phone'       => 'encrypted',
         ];
     }
 
@@ -63,6 +65,11 @@ class Company extends Model
     public function scopePending($query)
     {
         return $query->where('status', 'pending');
+    }
+
+    public function scopeVerified($query)
+    {
+        return $query->where('is_verified', true);
     }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────

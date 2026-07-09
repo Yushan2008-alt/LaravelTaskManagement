@@ -24,13 +24,17 @@ class AuthTest extends TestCase
 
         $response->assertStatus(200)
                  ->assertJsonStructure([
+                     'success',
                      'data' => [
-                         'id',
-                         'name',
-                         'email',
-                         'role',
+                         'user' => [
+                             'id',
+                             'name',
+                             'email',
+                             'role',
+                         ],
+                         'token',
                      ],
-                     'token',
+                     'message',
                  ]);
     }
 
@@ -71,23 +75,23 @@ class AuthTest extends TestCase
 
     public function test_user_can_register_as_job_seeker(): void
     {
-        $response = $this->postJson('/api/v1/auth/register', [
+        $response = $this->postJson('/api/v1/auth/register/job-seeker', [
             'name' => 'New Seeker',
             'email' => 'newseeker@example.com',
-            'password' => 'Password123',
-            'password_confirmation' => 'Password123',
-            'role' => UserRole::JobSeeker->value,
+            'password' => 'P@ss0_rd!#24x',
+            'password_confirmation' => 'P@ss0_rd!#24x',
         ]);
 
         $response->assertStatus(201)
                  ->assertJsonStructure([
+                     'success',
                      'data' => [
                          'id',
                          'name',
                          'email',
                          'role',
                      ],
-                     'token',
+                     'message',
                  ]);
 
         $this->assertDatabaseHas('users', [

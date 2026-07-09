@@ -3,11 +3,10 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
-
-use App\Http\Controllers\Controller;
 use App\Http\Requests\Category\StoreCategoryRequest;
 use App\Http\Requests\Category\UpdateCategoryRequest;
 use App\Http\Resources\CategoryResource;
+use App\Models\AuditLog;
 use App\Models\Category;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,48 +21,46 @@ class CategoryController extends Controller
             ->orderBy('name')
             ->get();
 
-        return response()->json([
-            'data' => CategoryResource::collection($categories),
-        ]);
+        return $this->success(CategoryResource::collection($categories));
     }
 
     public function store(StoreCategoryRequest $request): JsonResponse
     {
         $category = Category::create($request->validated());
 
-        return response()->json([
-            'message' => 'Category created successfully.',
-            'data'    => new CategoryResource($category),
-        ], 201);
+        AuditLog::log('category_created', 'Category created: ' . $category->name, $request->user(), modelType: Category::class, modelId: $category->id);
+
+        return $this->success(new CategoryResource($category), 'Category created successfully.', code: 201);
     }
 
-    public function show(Category $category): JsonResponse
+    public function show(Request $request, Category $category): JsonResponse
     {
-        return response()->json([
-            'data' => new CategoryResource($category->loadCount('jobListings')),
-        ]);
+        if (! $category->is_active && ! $request->user()?->isAdmin()) {
+            return $this->error('Category not found.', code: 404);
+        }
+
+        return $this->success(new CategoryResource($category));
     }
 
     public function update(UpdateCategoryRequest $request, Category $category): JsonResponse
     {
         $category->update($request->validated());
 
-        return response()->json([
-            'message' => 'Category updated successfully.',
-            'data'    => new CategoryResource($category->fresh()),
-        ]);
+        AuditLog::log('category_updated', 'Category updated: ' . $category->name, $request->user(), modelType: Category::class, modelId: $category->id);
+
+        return $this->success(new CategoryResource($category->fresh()), 'Category updated successfully.');
     }
 
-    public function destroy(Category $category): JsonResponse
+    public function destroy(Request $request, Category $category): JsonResponse
     {
         if ($category->jobListings()->exists()) {
-            return response()->json([
-                'message' => 'Cannot delete category with existing job listings.',
-            ], 422);
+            return $this->error('Cannot delete category with existing job listings.', code: 422);
         }
+
+        AuditLog::log('category_deleted', 'Category deleted: ' . $category->name, $request->user(), modelType: Category::class, modelId: $category->id);
 
         $category->delete();
 
-        return response()->json(['message' => 'Category deleted successfully.']);
+        return $this->success(message: 'Category deleted successfully.');
     }
 }
