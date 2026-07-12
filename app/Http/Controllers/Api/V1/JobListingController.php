@@ -12,6 +12,7 @@ use App\Models\JobListing;
 use App\Services\JobListingStateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use OpenApi\Attributes as OA;
 
 class JobListingController extends Controller
 {
@@ -20,6 +21,42 @@ class JobListingController extends Controller
         return str_replace(['%', '_'], ['\\%', '\\_'], $value);
     }
 
+    /**
+     * List jobs with filters (public for job seekers, all for admin).
+     */
+    #[OA\Get(
+        path: '/api/v1/jobs',
+        summary: 'List published jobs',
+        tags: ['Jobs'],
+        parameters: [
+            new OA\Parameter(name: 'category_id', in: 'query', required: false, schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'job_type', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['full_time', 'part_time', 'contract', 'freelance', 'internship', 'remote'])),
+            new OA\Parameter(name: 'experience_level', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['entry', 'junior', 'mid', 'senior', 'lead', 'executive'])),
+            new OA\Parameter(name: 'is_remote', in: 'query', required: false, schema: new OA\Schema(type: 'boolean')),
+            new OA\Parameter(name: 'salary_min', in: 'query', required: false, schema: new OA\Schema(type: 'integer', minimum: 0)),
+            new OA\Parameter(name: 'q', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'location', in: 'query', required: false, schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'sort', in: 'query', required: false, schema: new OA\Schema(type: 'string', enum: ['salary_high', 'salary_low', 'latest'])),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'List of jobs',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/JobListingResource')),
+                        new OA\Property(property: 'meta', type: 'object',
+                            properties: [
+                                new OA\Property(property: 'page', type: 'integer'),
+                                new OA\Property(property: 'last_page', type: 'integer'),
+                                new OA\Property(property: 'per_page', type: 'integer'),
+                                new OA\Property(property: 'total', type: 'integer'),
+                            ]
+                        ),
+                    ]
+                )
+            ),
+        ]
+    )]
     public function index(Request $request): JsonResponse
     {
         $jobs = JobListing::query()
@@ -63,6 +100,33 @@ class JobListingController extends Controller
         );
     }
 
+    /**
+     * Create a new job listing.
+     */
+    #[OA\Post(
+        path: '/api/v1/jobs',
+        summary: 'Create a new job listing',
+        tags: ['Jobs'],
+        security: [['bearerAuth' => []]],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(ref: '#/components/schemas/StoreJobListingRequest')
+        ),
+        responses: [
+            new OA\Response(response: 201, description: 'Job listing created',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', ref: '#/components/schemas/JobListingResource'),
+                        new OA\Property(property: 'message', type: 'string', example: 'Job listing created successfully.'),
+                    ]
+                )
+            ),
+            new OA\Response(response: 403, description: 'Company not verified'),
+            new OA\Response(response: 422, description: 'Validation error'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+        ]
+    )]
     public function store(StoreJobListingRequest $request): JsonResponse
     {
         $this->authorize('create', JobListing::class);
@@ -84,6 +148,29 @@ class JobListingController extends Controller
         return $this->success(new JobListingResource($job->load(['company', 'category'])), 'Job listing created successfully.', code: 201);
     }
 
+    /**
+     * Get employer's own job listings.
+     */
+    #[OA\Get(
+        path: '/api/v1/my-jobs',
+        summary: 'List my company\'s job listings',
+        tags: ['Jobs'],
+        security: [['bearerAuth' => []]],
+        responses: [
+            new OA\Response(response: 200, description: 'List of my jobs',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/JobListingResource')),
+                        new OA\Property(property: 'meta', type: 'object'),
+                    ]
+                )
+            ),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Not a company user'),
+            new OA\Response(response: 404, description: 'Company not found'),
+        ]
+    )]
     public function myJobs(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -109,6 +196,29 @@ class JobListingController extends Controller
         );
     }
 
+    /**
+     * Get a single job listing.
+     */
+    #[OA\Get(
+        path: '/api/v1/jobs/{jobListing}',
+        summary: 'Get a job listing',
+        tags: ['Jobs'],
+        parameters: [
+            new OA\Parameter(name: 'jobListing', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Job listing',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', ref: '#/components/schemas/JobListingResource'),
+                    ]
+                )
+            ),
+            new OA\Response(response: 403, description: 'Forbidden - not published or not owner'),
+            new OA\Response(response: 404, description: 'Not found'),
+        ]
+    )]
     public function show(JobListing $jobListing): JsonResponse
     {
         $this->authorize('view', $jobListing);
@@ -120,12 +230,50 @@ class JobListingController extends Controller
         return $this->success(new JobListingResource($jobListing->load(['company', 'category'])));
     }
 
+    /**
+     * Update a job listing.
+     */
+    #[OA\Put(
+        path: '/api/v1/jobs/{jobListing}',
+        summary: 'Update a job listing',
+        tags: ['Jobs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'jobListing', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(ref: '#/components/schemas/UpdateJobListingRequest')
+        ),
+        responses: [
+            new OA\Response(response: 200, description: 'Job listing updated',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', ref: '#/components/schemas/JobListingResource'),
+                        new OA\Property(property: 'message', type: 'string', example: 'Job listing updated successfully.'),
+                    ]
+                )
+            ),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Validation error'),
+            new OA\Response(response: 404, description: 'Not found'),
+        ]
+    )]
     public function update(UpdateJobListingRequest $request, JobListing $jobListing): JsonResponse
     {
         $this->authorize('update', $jobListing);
 
         $data = $request->validated();
         unset($data['status']); // ponytail: status only changed via state machine (publish/close)
+
+        // PRD-03: editing a published job reverts to pending_approval
+        $wasPublished = $jobListing->isPublished();
+        if ($wasPublished) {
+            $data['status'] = JobStatus::Pending->value;
+        }
+
         $jobListing->update($data);
 
         AuditLog::log('job_updated', 'Job listing updated: ' . $jobListing->title, $request->user(), modelType: JobListing::class, modelId: $jobListing->id);
@@ -133,6 +281,25 @@ class JobListingController extends Controller
         return $this->success(new JobListingResource($jobListing->fresh()->load(['company', 'category'])), 'Job listing updated successfully.');
     }
 
+    /**
+     * Delete a job listing.
+     */
+    #[OA\Delete(
+        path: '/api/v1/jobs/{jobListing}',
+        summary: 'Delete a job listing',
+        tags: ['Jobs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'jobListing', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Job listing deleted'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 409, description: 'Cannot delete job with existing applications'),
+            new OA\Response(response: 404, description: 'Not found'),
+        ]
+    )]
     public function destroy(Request $request, JobListing $jobListing): JsonResponse
     {
         $this->authorize('delete', $jobListing);
@@ -148,6 +315,24 @@ class JobListingController extends Controller
         return $this->success(message: 'Job listing deleted successfully.');
     }
 
+    /**
+     * Submit job listing for review (publish).
+     */
+    #[OA\Post(
+        path: '/api/v1/jobs/{jobListing}/publish',
+        summary: 'Submit job for review',
+        tags: ['Jobs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'jobListing', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Job submitted for review'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Invalid state transition'),
+        ]
+    )]
     public function publish(Request $request, JobListing $jobListing): JsonResponse
     {
         $this->authorize('update', $jobListing);
@@ -163,6 +348,24 @@ class JobListingController extends Controller
         }
     }
 
+    /**
+     * Close a job listing.
+     */
+    #[OA\Post(
+        path: '/api/v1/jobs/{jobListing}/close',
+        summary: 'Close a job listing',
+        tags: ['Jobs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'jobListing', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'Job closed successfully'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Invalid state transition'),
+        ]
+    )]
     public function close(Request $request, JobListing $jobListing): JsonResponse
     {
         $this->authorize('update', $jobListing);

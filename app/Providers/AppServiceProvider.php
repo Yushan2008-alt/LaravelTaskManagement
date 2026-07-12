@@ -1,5 +1,23 @@
 <?php
 
+/**
+ * @OA\Info(
+ *     title="Job Portal API",
+ *     version="1.0.0",
+ *     description="Laravel REST API for Job Portal - Companies, Job Seekers, Admins"
+ * )
+ * @OA\Server(
+ *     url=L5_SWAGGER_CONST_HOST,
+ *     description="API Server"
+ * )
+ * @OA\SecurityScheme(
+ *     securityScheme="bearerAuth",
+ *     type="http",
+ *     scheme="bearer",
+ *     bearerFormat="JWT"
+ * )
+ */
+
 namespace App\Providers;
 
 use App\Models\Application;

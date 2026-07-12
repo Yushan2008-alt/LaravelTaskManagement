@@ -3,7 +3,21 @@
 namespace App\Http\Requests\Application;
 
 use Illuminate\Foundation\Http\FormRequest;
+use OpenApi\Attributes as OA;
 
+#[OA\Schema(
+    schema: 'StoreApplicationRequest',
+    title: 'Job Application Request',
+    description: 'Job application form data (Job Seeker only)',
+    properties: [
+        new OA\Property(property: 'cover_letter', type: 'string', maxLength: 5000, nullable: true, example: 'I am writing to express my interest in this position...'),
+        new OA\Property(property: 'expected_salary', type: 'integer', minimum: 0, nullable: true, example: 20000000),
+        new OA\Property(property: 'availability', type: 'string', maxLength: 255, nullable: true, example: 'immediate'),
+        new OA\Property(property: 'resume', type: 'string', format: 'binary', nullable: true, description: 'Resume file (PDF, DOC, DOCX, max 2MB)'),
+        new OA\Property(property: 'cover_letter_file', type: 'string', format: 'binary', nullable: true, description: 'Cover letter file (PDF, DOC, DOCX, max 2MB)'),
+    ],
+    type: 'object'
+)]
 class StoreApplicationRequest extends FormRequest
 {
     public function authorize(): bool

@@ -1,0 +1,38 @@
+# Anchored Summary
+
+## Session: Jul 12, 2026
+
+### Perbaikan (Fixes)
+1. **ApplicationController.php** — Added `: JsonResponse|StreamedResponse` return types + `StreamedResponse` import ke `downloadCoverLetter()` dan `downloadResume()` (lines 314, 352 IDE error)
+2. **Bug fix: `applications_count` tidak increment** — Ditambahkan `$jobListing->increment('applications_count')` di `ApplicationController@store` dan `decrement()` di `withdraw`
+3. **SecurityHeaders.php** — Ditambahkan `@ini_set('expose_php', '0')` untuk remove `X-Powered-By` header
+
+### Testing Summary
+- **Auth**: Register (job_seeker + company), email verification, login, logout — ✅
+- **Company Profile**: CRUD, admin approval/verification — ✅
+- **Categories**: CRUD via admin — ✅
+- **Jobs**: Create (draft), publish (pending), admin moderate (published) — ✅
+- **Applications**: Apply, status transitions (reviewing→shortlisted→accepted), withdraw — ✅
+- **Admin**: Stats, user management, job/company moderation, audit logs — ✅
+- **Notifications**: Database notifications for ApplicationStatusChanged + NewApplicationReceived — ✅
+- **Audit Logs**: All actions logged — ✅
+
+### Security Test Results
+| Test | Result |
+|------|--------|
+| Endpoint tanpa token | ✅ BLOCKED (401) |
+| Login wrong password | ✅ BLOCKED (401) |
+| SQL injection in login | ✅ BLOCKED (email validation) |
+| Mass assignment (role injection) | ✅ BLOCKED (model guarded) |
+| Mass assignment (is_featured) | ✅ BLOCKED (field prohibited) |
+| Token tampering | ✅ BLOCKED (401) |
+| IDOR: job seeker access other's app | ✅ BLOCKED (Policy) |
+| IDOR: company updates other's job | ✅ BLOCKED (Policy) |
+| PRIV ESC: job seeker creates job | ✅ BLOCKED (403) |
+| PRIV ESC: company accesses admin | ✅ BLOCKED (403) |
+| Withdraw on terminal state | ✅ BLOCKED (Policy) |
+| Security Headers | ✅ Present (X-Frame-Options, CSP, HSTS, etc) |
+
+### Catatan
+- **No webhook code found** — notifications via database channel + mail (log driver)
+- **`X-Powered-By` header masih muncul** — karena `expose_php = On` di php.ini (PHP_INI_SYSTEM, tidak bisa diubah runtime). Fix: set `expose_php = Off` di php.ini

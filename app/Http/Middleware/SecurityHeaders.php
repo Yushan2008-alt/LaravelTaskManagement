@@ -10,6 +10,8 @@ class SecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
     {
+        @ini_set('expose_php', '0');
+
         $response = $next($request);
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');

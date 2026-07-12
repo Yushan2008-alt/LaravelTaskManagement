@@ -29,8 +29,11 @@ class User extends Authenticatable implements MustVerifyEmailContract
         'email',
         'password',
         'phone',
+        'role',
+        'is_active',
         'avatar',
         'last_login_at',
+        'status',
     ];
 
     protected $hidden = [

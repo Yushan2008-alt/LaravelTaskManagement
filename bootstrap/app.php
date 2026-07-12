@@ -2,7 +2,6 @@
 
 use App\Http\Middleware\CheckAbility;
 use App\Http\Middleware\CheckRole;
-use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -16,14 +15,14 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        // Apply security headers to all responses
-        $middleware->append(SecurityHeaders::class);
-
         // Register named middleware aliases
         $middleware->alias([
             'role'    => CheckRole::class,
             'ability' => CheckAbility::class,
         ]);
+
+        // Override default redirectGuestsTo — no web 'login' route exists (API-only app)
+        $middleware->redirectGuestsTo(null);
 
         // Trust proxies for production (adjust IPs as needed)
         $middleware->trustProxies(at: '*');

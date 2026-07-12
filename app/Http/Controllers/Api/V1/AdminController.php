@@ -21,11 +21,40 @@ use App\Services\JobListingStateService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
+use OpenApi\Attributes as OA;
 
 class AdminController extends Controller
 {
     // ─── Users ───────────────────────────────────────────────
 
+    /**
+     * Create a new admin user.
+     */
+    #[OA\Post(
+        path: '/api/v1/admin/users',
+        summary: 'Create a new admin user',
+        tags: ['Admin - Users'],
+        security: [['bearerAuth' => []]],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(
+                required: ['name', 'email', 'password', 'password_confirmation'],
+                properties: [
+                    new OA\Property(property: 'name', type: 'string', maxLength: 255),
+                    new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 255),
+                    new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 10),
+                    new OA\Property(property: 'password_confirmation', type: 'string', format: 'password'),
+                ]
+            )
+        ),
+        responses: [
+            new OA\Response(response: 201, description: 'Admin created'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Validation error'),
+        ]
+    )]
     public function createAdmin(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -46,6 +75,27 @@ class AdminController extends Controller
         return $this->success(new UserResource($user), 'Admin created successfully.', code: 201);
     }
 
+    /**
+     * List users (Admin only).
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/users',
+        summary: 'List all users',
+        tags: ['Admin - Users'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'role', in: 'query', schema: new OA\Schema(type: 'string', enum: ['job_seeker', 'company', 'admin'])),
+            new OA\Parameter(name: 'search', in: 'query', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'is_active', in: 'query', schema: new OA\Schema(type: 'boolean')),
+            new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'List of users'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+        ]
+    )]
     public function listUsers(Request $request): JsonResponse
     {
         $users = User::query()
@@ -72,11 +122,51 @@ class AdminController extends Controller
         );
     }
 
+    /**
+     * Show a user (Admin only).
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/users/{user}',
+        summary: 'Get a user by ID',
+        tags: ['Admin - Users'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'user', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'User details'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 404, description: 'Not found'),
+        ]
+    )]
     public function showUser(User $user): JsonResponse
     {
         return $this->success(new UserResource($user->load('company')));
     }
 
+    /**
+     * Update a user (Admin only).
+     */
+    #[OA\Put(
+        path: '/api/v1/admin/users/{user}',
+        summary: 'Update a user',
+        tags: ['Admin - Users'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'user', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(ref: '#/components/schemas/AdminUpdateUserRequest')
+        ),
+        responses: [
+            new OA\Response(response: 200, description: 'User updated'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Validation error'),
+        ]
+    )]
     public function updateUser(AdminUpdateUserRequest $request, User $user): JsonResponse
     {
         $user->update($request->validated());
@@ -86,6 +176,24 @@ class AdminController extends Controller
         return $this->success(new UserResource($user->fresh()), 'User updated successfully.');
     }
 
+    /**
+     * Toggle user active status (Admin only).
+     */
+    #[OA\Patch(
+        path: '/api/v1/admin/users/{user}/toggle',
+        summary: 'Toggle user active status',
+        tags: ['Admin - Users'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'user', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'User status toggled'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden - cannot toggle admin'),
+            new OA\Response(response: 404, description: 'Not found'),
+        ]
+    )]
     public function toggleUserStatus(Request $request, User $user): JsonResponse
     {
         if ($user->isAdmin()) {
@@ -100,6 +208,24 @@ class AdminController extends Controller
         return $this->success(new UserResource($user), "User {$action} successfully.");
     }
 
+    /**
+     * Delete a user (Admin only).
+     */
+    #[OA\Delete(
+        path: '/api/v1/admin/users/{user}',
+        summary: 'Delete a user',
+        tags: ['Admin - Users'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'user', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'User deleted'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden - cannot delete admin'),
+            new OA\Response(response: 404, description: 'Not found'),
+        ]
+    )]
     public function deleteUser(Request $request, User $user): JsonResponse
     {
         if ($user->isAdmin()) {
@@ -114,6 +240,25 @@ class AdminController extends Controller
 
     // ─── Companies ───────────────────────────────────────────
 
+    /**
+     * List all companies (Admin only).
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/companies',
+        summary: 'List all companies',
+        tags: ['Admin - Companies'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'is_verified', in: 'query', schema: new OA\Schema(type: 'boolean')),
+            new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'List of companies'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+        ]
+    )]
     public function listCompanies(Request $request): JsonResponse
     {
         $companies = Company::query()
@@ -134,6 +279,28 @@ class AdminController extends Controller
         );
     }
 
+    /**
+     * Moderate a company (approve/reject/suspend).
+     */
+    #[OA\Post(
+        path: '/api/v1/admin/companies/{company}/moderate',
+        summary: 'Moderate a company',
+        tags: ['Admin - Companies'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'company', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(ref: '#/components/schemas/AdminModerationRequest')
+        ),
+        responses: [
+            new OA\Response(response: 200, description: 'Company moderated'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Validation error'),
+        ]
+    )]
     public function moderateCompany(AdminModerationRequest $request, Company $company): JsonResponse
     {
         $action   = $request->action;
@@ -152,6 +319,25 @@ class AdminController extends Controller
 
     // ─── Job Listings ─────────────────────────────────────────
 
+    /**
+     * List all jobs (Admin only).
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/jobs',
+        summary: 'List all job listings',
+        tags: ['Admin - Jobs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'status', in: 'query', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'List of jobs'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+        ]
+    )]
     public function listJobs(Request $request): JsonResponse
     {
         $jobs = JobListing::query()
@@ -171,6 +357,28 @@ class AdminController extends Controller
         );
     }
 
+    /**
+     * Moderate a job listing (approve/reject).
+     */
+    #[OA\Post(
+        path: '/api/v1/admin/jobs/{jobListing}/moderate',
+        summary: 'Moderate a job listing',
+        tags: ['Admin - Jobs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'jobListing', in: 'path', required: true, schema: new OA\Schema(type: 'integer')),
+        ],
+        requestBody: new OA\RequestBody(
+            required: true,
+            content: new OA\JsonContent(ref: '#/components/schemas/AdminModerationRequest')
+        ),
+        responses: [
+            new OA\Response(response: 200, description: 'Job moderated'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+            new OA\Response(response: 422, description: 'Validation error or invalid transition'),
+        ]
+    )]
     public function moderateJob(AdminModerationRequest $request, JobListing $jobListing): JsonResponse
     {
         $action   = $request->action;
@@ -193,6 +401,25 @@ class AdminController extends Controller
 
     // ─── Applications ─────────────────────────────────────────
 
+    /**
+     * List all applications (Admin only).
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/applications',
+        summary: 'List all applications',
+        tags: ['Admin - Applications'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'status', in: 'query', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'List of applications'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+        ]
+    )]
     public function listApplications(Request $request): JsonResponse
     {
         $applications = Application::query()
@@ -214,6 +441,26 @@ class AdminController extends Controller
 
     // ─── Audit Logs ───────────────────────────────────────────
 
+    /**
+     * List audit logs (Admin only).
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/audit-logs',
+        summary: 'List audit logs',
+        tags: ['Admin - Audit Logs'],
+        security: [['bearerAuth' => []]],
+        parameters: [
+            new OA\Parameter(name: 'action', in: 'query', schema: new OA\Schema(type: 'string')),
+            new OA\Parameter(name: 'user_id', in: 'query', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'page', in: 'query', schema: new OA\Schema(type: 'integer')),
+            new OA\Parameter(name: 'per_page', in: 'query', schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(response: 200, description: 'List of audit logs'),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+        ]
+    )]
     public function auditLogs(Request $request): JsonResponse
     {
         $logs = AuditLog::query()
@@ -236,6 +483,34 @@ class AdminController extends Controller
 
     // ─── Dashboard Stats ──────────────────────────────────────
 
+    /**
+     * Get admin dashboard statistics.
+     */
+    #[OA\Get(
+        path: '/api/v1/admin/stats',
+        summary: 'Get admin dashboard statistics',
+        tags: ['Admin - Dashboard'],
+        security: [['bearerAuth' => []]],
+        responses: [
+            new OA\Response(response: 200, description: 'Dashboard statistics',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'success', type: 'boolean', example: true),
+                        new OA\Property(property: 'data', type: 'object',
+                            properties: [
+                                new OA\Property(property: 'users', type: 'object'),
+                                new OA\Property(property: 'companies', type: 'object'),
+                                new OA\Property(property: 'jobs', type: 'object'),
+                                new OA\Property(property: 'applications', type: 'object'),
+                            ]
+                        ),
+                    ]
+                )
+            ),
+            new OA\Response(response: 401, description: 'Unauthenticated'),
+            new OA\Response(response: 403, description: 'Forbidden'),
+        ]
+    )]
     public function stats(): JsonResponse
     {
         return $this->success([

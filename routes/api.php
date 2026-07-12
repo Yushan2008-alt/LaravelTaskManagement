@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CompanyController;
 use App\Http\Controllers\Api\V1\JobListingController;
 use App\Http\Controllers\Api\V1\ProfileController;
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Route;
 |--------------------------------------------------------------------------
 */
 
-Route::prefix('v1')->group(function () {
+Route::prefix('v1')->middleware(SecurityHeaders::class)->group(function () {
     // ─── Public routes (no auth required) ────────────────────────────────────────
 
 Route::prefix('auth')->group(function () {
@@ -40,6 +41,7 @@ Route::prefix('auth')->group(function () {
 
     // Email verification — public (link dari email, tidak punya Bearer token)
     Route::get('auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])->name('verification.verify');
+    Route::post('auth/email/resend', [AuthController::class, 'resendVerificationEmail'])->middleware('throttle:verify-email');
 
     // ─── Authenticated routes ─────────────────────────────────────────────────────
 
@@ -50,9 +52,6 @@ Route::prefix('auth')->group(function () {
         Route::post('auth/logout-all',   [AuthController::class, 'logoutAll']);
         Route::get('auth/tokens',        [AuthController::class, 'tokens']);
         Route::get('auth/me',            [AuthController::class, 'me']);
-        // Email verification
-        Route::post('auth/email/resend', [AuthController::class, 'resendVerificationEmail'])->middleware('throttle:verify-email');
-
         // Profile
         Route::get('profile',            [ProfileController::class, 'show']);
         Route::post('profile',           [ProfileController::class, 'update']);

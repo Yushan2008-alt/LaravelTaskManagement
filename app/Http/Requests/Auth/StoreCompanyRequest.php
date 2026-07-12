@@ -4,7 +4,24 @@ namespace App\Http\Requests\Auth;
 
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
+use OpenApi\Attributes as OA;
 
+#[OA\Schema(
+    schema: 'StoreCompanyRequest',
+    title: 'Company Registration Request',
+    description: 'Employer company registration form data',
+    required: ['name', 'email', 'password', 'password_confirmation', 'company_name'],
+    properties: [
+        new OA\Property(property: 'name', type: 'string', maxLength: 255, example: 'John Doe'),
+        new OA\Property(property: 'email', type: 'string', format: 'email', maxLength: 255, example: 'john@company.com'),
+        new OA\Property(property: 'password', type: 'string', format: 'password', minLength: 10, example: 'SecurePass123!'),
+        new OA\Property(property: 'password_confirmation', type: 'string', format: 'password', example: 'SecurePass123!'),
+        new OA\Property(property: 'phone', type: 'string', maxLength: 20, nullable: true, example: '+628123456789'),
+        new OA\Property(property: 'company_name', type: 'string', maxLength: 255, example: 'TechCorp Indonesia'),
+        new OA\Property(property: 'website', type: 'string', format: 'uri', maxLength: 255, nullable: true, example: 'https://techcorp.example.com'),
+    ],
+    type: 'object'
+)]
 class StoreCompanyRequest extends FormRequest
 {
     public function authorize(): bool
